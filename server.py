@@ -1,0 +1,134 @@
+"""Пробный стенд Chogul (выдуманные данные, не настоящий сайт): раздаёт public/ и отвечает выдуманными данными на /api/*.
+Запуск: python mock_server.py <папка public> <порт>"""
+import json, sys, time, os
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from functools import partial
+
+# сайт лежит одним архивом site.zip: распаковываем при запуске
+import zipfile, tempfile
+ROOT, PORT = tempfile.mkdtemp(), int(os.environ.get('PORT') or 8900)
+zipfile.ZipFile(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'site.zip')).extractall(ROOT)
+NOW = int(time.time() * 1000)
+ME = {"gbox": 1, "hats": [{"i": 0, "id": "kalpak", "n": 1, "at": NOW, "from": None, "pg": True}], "hat": "kalpak", "pro": "year", "id": "u1", "name": "Канимет", "uname": "kanobro", "role": "Стартапер", "about": "Делаю платформу для стартапов в Кыргызстане.", "contact": "test@example.com", "links": ["https://t.me/kanobro"], "pro": "month", "proUntil": NOW + 20 * 86400000, "pins": ["s3"]}
+ST = [
+    {"id": "s1", "title": "SnapSeoul", "short": "Корейские фотобудки", "full": "Сеть корейских фотобудок в торговых центрах Бишкека: стильные кадры, рамки и печать за минуту.", "by": "Фатима А.", "own": "u2", "look": ["Инвестор", "Маркетолог"], "cat": "Торговля", "city": "Бишкек", "ts": NOW - 86400000, "members": 3, "pay": [{"t": "bank", "v": "MBank +996 700 000 000"}], "invs": [{"id": "i1", "uid": "u3", "name": "Азамат", "amount": 50000, "cur": "сом", "st": "confirmed", "ts": NOW - 3600000}], "promo": {"until": NOW + 3 * 86400000, "views": 120, "clicks": 14}, "bp": True},
+    {"id": "s5", "title": "Bishkek Bikes", "short": "Прокат велосипедов", "full": "Прокат.", "by": "Канимет", "own": "u1", "look": ["Инвестор"], "cat": "Транспорт", "city": "Бишкек", "ts": NOW - 5 * 86400000, "members": 1},
+    {"id": "s2", "title": "Сэндвичи сандо", "short": "Вкусный перекус", "full": "Японские сэндвичи сандо навынос. Ищем дизайнера упаковки и бизнесмена-партнёра.", "by": "Эрлан Б.", "own": "u3", "look": ["Бизнесмен", "Дизайнер"], "cat": "Доставка", "city": "Ош", "ts": NOW - 2 * 86400000, "members": 1, "promo": {"until": NOW + 86400000, "views": 5, "clicks": 1}},
+    {"id": "s3", "title": "AppleCatch", "short": "Устройство для сбора фруктов", "full": "Устройство, которое помогает собирать фрукты с высоких веток без лестницы.", "by": "Канимет", "own": "u1", "look": ["Инвестор", "Студент"], "cat": "Сельское хозяйство", "city": "Каракол", "ts": NOW - 3 * 86400000, "members": 2, "pay": [{"t": "card", "v": "4169 0000 0000 0000"}, {"t": "cash", "v": ""}], "media": [{"id": "md1", "type": "image/png", "name": "a.png"}, {"id": "md2", "type": "image/png", "name": "b.png"}], "invs": [{"id": "i9", "uid": "u3", "name": "Азамат", "amount": 1000, "cur": "сом", "st": "pending", "ts": NOW}]},
+    {"id": "s4", "title": "KG Tutor", "short": "Онлайн-репетиторы для школьников из регионов", "full": "Платформа репетиторов.", "by": "Айгерим К.", "own": "u4", "look": ["Преподаватель", "IT-специалист"], "cat": "Репетиторство", "city": "Нарын", "ts": NOW - 4 * 86400000, "members": 5, "promo": {"until": NOW + 86400000, "views": 2, "clicks": 0}},
+]
+GROUP = {"title": "AppleCatch", "members": [{"id": "u1", "name": "Канимет", "uname": "kanobro", "owner": True}, {"id": "u2", "name": "Фатима А.", "uname": "fatima", "pro": True}, {"id": "u3", "name": "Эрлан Б.", "uname": "erlan"}],
+         "messages": [{"k": "m1", "from": "u2", "name": "Фатима А.", "text": "Привет! Когда созвон по прототипу?", "ts": NOW - 600000},
+                      {"k": "m2", "from": "u1", "name": "Канимет", "text": "Давай завтра в 15:00 @fatima", "ts": NOW - 300000},
+                      {"k": "m3", "from": "u3", "name": "Эрлан Б.", "text": "Подготовлю расчёты по себестоимости к встрече", "ts": NOW - 120000}],
+         "pins": [], "owner": True, "admin": True, "mute": False, "meta": {"photo": None, "desc": "", "perm": {"info": False, "media": True}, "slow": 0}}
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+tgv = lambda x: None  # вход через Telegram на стенде не нужен
+import guest, threading
+LOCK = threading.RLock()
+BODY = {}
+BAN = {"u2": None}
+EVGO = {"me": False}
+LIM = {"u2": {"until": NOW + 20 * 3600000}}
+MODE = {"banned": False}
+def route(m, p):
+    p = p.split("?")[0]
+    if p == "events": return {"events": [{"id": "ev1", "title": "Chogul Meetup · зима", "when": NOW + 20 * 86400000, "place": "Бишкек, коворкинг", "desc": "Питчи стартапов и знакомство с инвесторами.", "price": 200, "going": 12, "me": EVGO["me"]}]}
+    if p == "events/ev1/go": EVGO["me"] = not EVGO["me"]; return {"ok": True}
+    if p == "events/public/ev1": return {"event": {"id": "ev1", "title": "Chogul Meetup · зима", "when": NOW + 20 * 86400000, "place": "Бишкек, коворкинг", "desc": "", "price": 200, "going": 12}}
+    if p == "notifs": return {"items": [{"k": "inv", "n": "Азамат", "a": "1000 сом", "t": "AppleCatch", "sid": "s3", "ts": NOW - 60000}, {"k": "news", "text": "Добавили уведомления!", "ts": NOW - 120000}, {"k": "payok", "a": "Pro на месяц", "ts": NOW - 9000000}, {"k": "req", "n": "Айгерим К.", "t": "AppleCatch", "sid": "s3", "ts": NOW - 99000000}], "seen": NOW - 100000}
+    if p == "payimg": return {"id": "q%d" % int(time.time() * 1000)}
+    if p.startswith("startups/") and m == "PUT" and p.count("/") == 1:
+        sid = p.split("/")[1]
+        for s in ST:
+            if s["id"] == sid: s.update({k: v for k, v in BODY.get("b", {}).items() if k in ("title", "short", "full", "look", "cat", "city", "links", "logo", "pay")})
+        return {"ok": True}
+    if p == "__lim": ME["lim"] = None if ME.get("lim") else {"until": NOW + 20 * 3600000}; return {"lim": ME["lim"]}
+    if p == "__ban": MODE["banned"] = not MODE["banned"]; return {"banned": MODE["banned"]}
+    if p == "config": return {"google": None, "sms": False, "firebase": None}
+    if p == "auth/check": return {"exists": "555" in BODY.get("b", {}).get("contact", "")}
+    if p == "auth/sms/verify": return {"ticket": "tk", "phone": "+996700123456"} if BODY.get("b", {}).get("idToken") == "ok" else (401, {"error": "code"})
+    if p == "auth/telegram":
+        g = tgv(BODY.get("b", {}).get("initData", ""))
+        if not g: return (401, {"error": "telegram"})
+        if g["id"] == 1: return {"token": "x", "user": ME}
+        return {"ticket": "tk", "name": g["name"]}
+    if p == "register": return {"token": "x", "user": ME}
+    if MODE["banned"]: return (403, {"error": "banned", "until": NOW + 7 * 86400000, "reason": "Мошенничество"})
+    if p == "admin/users": return {"users": [{"id": "u2", "name": "Фатима А.", "uname": "fatima", "role": "Инвестор", "ts": NOW - 3600000, "ban": None, "refs": 3, "same": ["Эрлан Б."], "proInfo": {"plan": "month", "until": NOW + 20 * 86400000}}, {"id": "u3", "name": "Эрлан Б.", "uname": "erlan", "role": "Бизнесмен", "ts": NOW - 2 * 86400000, "ban": {"until": 0, "reason": "Спам"}, "proInfo": None}]}
+    if p == "users/u2/pro": return {"ok": True}
+    if p == "admin/stats": return {"users": 1234, "d1": 5, "d7": 48, "d30": 210, "pro": 12, "banned": 2, "multi": 2, "refs": 5, "startups": 87, "startups7": 9, "buys": {"approved": 17, "pending": 3, "sum": 214.83, "pro": 13, "promo": 4, "d30": 6}}
+    if p == "reports": return {"reports": [{"cat": "Мошенничество", "sub": "Ложные финансовые обещания", "comment": "Обещает 300% за месяц", "ts": NOW - 7200000, "by": {"id": "u3", "name": "Эрлан Б."}, "target": {"id": "u2", "name": "Фатима А.", "ban": BAN["u2"], "lim": LIM["u2"], "plat": False}}]}
+    if p == "users/u2/lim": LIM["u2"] = None; return {"ok": True}
+    if p == "users/u2/ban":
+        if m == "DELETE": BAN["u2"] = None; return {"ok": True}
+        BAN["u2"] = {"until": NOW + 7 * 86400000, "reason": "Мошенничество"}; return {"ok": True, "ban": BAN["u2"]}
+    if p == "hats/gbox":
+        import random
+        W = {"grad": 13, "helm": 12, "bulb": 12, "chef": 12, "santa": 10, "elf": 9, "astro": 8, "kalpak": 5, "tebetei": 5, "team": 4, "tophat": 4, "laurel": 3, "halo": 2, "crown": 1}
+        h = random.choices(list(W), weights=list(W.values()))[0]; ME["gbox"] = 0; ME["hats"].append({"i": len(ME["hats"]), "id": h, "n": 1, "at": NOW, "from": None}); return {"ok": True, "hat": h}
+    if p == "hats/wear": ME["hat"] = BODY.get("b", {}).get("id") or None; return {"ok": True, "hat": ME["hat"]}
+    if p == "me/viewers": return {"n": 12, "pro": True, "users": [{"id": "u2", "name": "Фатима А.", "uname": "fatima", "role": "Инвестор", "at": NOW - 3600000}, {"id": "u3", "name": "Эрлан Б.", "uname": "erlan", "role": "Разработчик", "at": NOW - 86400000}]}
+    if p == "me/pins": ME["pins"] = BODY.get("b", {}).get("pins", []); return {"pins": ME["pins"]}
+    if p == "me": return {"user": ME, "admin": True, "followers": 12, "following": 7, "refs": 2}
+    if p == "startups": return {"startups": ST}
+    if p == "joins": return {"ids": ["s1"], "pending": ["s2"], "rejected": []}
+    if p == "chats": return {"chats": [{"cid": "dm_u1_u2", "title": "Фатима А.", "with": "Личные сообщения", "wid": "u2", "wph": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10' fill='%23e08a2e'/><circle cx='5' cy='4' r='2' fill='%23fff'/></svg>", "last": "🔥", "unread": 0}, {"cid": "s1_u1", "title": "SnapSeoul", "with": "Фатима А.", "last": "Здравствуйте!", "unread": 1}], "groups": [{"sid": "s3", "title": "AppleCatch", "unread": 2, "lby": "Фатима А.", "last": "Давай завтра в 15:00"}]}
+    if p == "requests": return {"requests": [{"sid": "s3", "uid": "u4", "name": "Айгерим К.", "role": "Студент", "title": "AppleCatch", "about": "Учусь на инженера."}]}
+    if p == "investments/pending": return {"pending": []}
+    if p.startswith("gchat/") and m == "GET" and p.count("/") == 1: return GROUP
+    if p.startswith("chats/") and p.endswith("/messages") and m == "GET": return {"messages": [{"k": "s1_u1:1:a", "from": "u2", "text": "Здравствуйте! Интересная идея.", "ts": NOW - 900000, "rx": {"👍": ["u1"]}}, {"k": "s1_u1:2:b", "from": "u1", "text": "Спасибо!", "ts": NOW - 600000, "ed": NOW - 500000, "re": {"k": "s1_u1:1:a", "name": "Фатима А.", "text": "Здравствуйте! Интересная идея."}}, {"k": "s1_u1:3:c", "from": "u2", "text": "Смотрите расчёт", "ts": NOW - 300000, "fw": {"name": "Эрлан Б."}, "rx": {"❤️": ["u1", "u2"], "😂": ["x%d" % i for i in range(1500)], "🔥": ["u3"]}}, {"k": "s1_u1:4:d", "from": "u2", "text": "🔥", "ts": NOW - 200000}, {"k": "s1_u1:5:e", "from": "u1", "text": "Отлично 👍😎 договорились!", "ts": NOW - 100000}], "pins": [{"k": "s1_u1:1:a", "text": "Здравствуйте! Интересная идея."}]}
+    if p.startswith("chats/"): return {"ok": True}
+    if p.startswith("users/"): return {"user": {"id": "u2", "name": "Фатима А.", "uname": "fatima", "role": "Инвестор", "about": "Инвестирую в ритейл.", "pro": True, "pins": ["s1"]}, "projects": [ST[0], dict(ST[2], id="s9", title="Второй проект Фатимы", own="u2")], "followers": 40, "following": 3, "isFollowing": False, "ban": BAN["u2"], "plat": False, "same": [{"id": "u3", "name": "Эрлан Б.", "role": "Бизнесмен"}], "invited": [{"id": "u4", "name": "Айгерим К.", "role": "Студент", "ts": NOW - 86400000}, {"id": "u5", "name": "Нурбек Т.", "role": "Студент", "ts": NOW - 2 * 86400000}], "invitedX": [{"id": "u6", "name": "Тест Тестов", "role": "Студент", "ts": NOW - 3600000}], "proInfo": {"plan": "month", "until": NOW + 20 * 86400000}}
+    if p == "pay/info": return {"card": "MBank 0700 000 000, Канимет У.", "rate": 88, "hasQr": False}
+    return {"ok": True}
+
+class H(SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _api(self, m):
+        if not self.path.startswith("/api/"): return False
+        pp = self.path[5:]; pp = pp.split("?")[0] if (pp.startswith("chats/") or pp.startswith("gchat/")) else pp; tk = (self.headers.get('authorization') or '').replace('Bearer ', '').strip(); q = self.path.partition('?')[2]; code = 200
+        with LOCK:
+            b = getattr(self, '_b', None) or {}; BODY['b'] = b; pq = pp.split('?')[0]; res = guest.auth(m, pq, b)
+            if res is None and tk and tk != 'x': res = guest.route(m, pq, q, b, guest.TOK[tk], ST) if tk in guest.TOK else (401, {'error': 'unauthorized'})
+            if m != 'GET' and tk != 'x': guest.save()
+            if res is None: res = route(m, pp)
+            res = json.loads(json.dumps(res))
+        if isinstance(res, list): code, res = res
+        body = json.dumps(res, ensure_ascii=False).encode()
+        self.send_response(code); self.send_header("content-type", "application/json; charset=utf-8")
+        self.send_header("content-length", str(len(body))); self.end_headers(); self.wfile.write(body); return True
+    def do_GET(self):
+        if self.path.split("?")[0] == "/test":
+            # вход на тест-стенд одной ссылкой (только тест-стенд): ставит тестовый токен и открывает приложение
+            b = "<!doctype html><meta charset=utf-8><script>localStorage.setItem('kurulush_tok','x');location.replace('/')</script>".encode()
+            self.send_response(200); self.send_header("content-type", "text/html; charset=utf-8"); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+        if "/media/" in self.path or "/payimg/" in self.path:
+            import zlib, struct
+            w = h = 64; raw = b"".join(b"\x00" + bytes([47, 107, 255] * w) if y % 16 < 8 else b"\x00" + bytes([255, 181, 71] * w) for y in range(h))
+            def ch(tg, d): return struct.pack(">I", len(d)) + tg + d + struct.pack(">I", zlib.crc32(tg + d) & 0xffffffff)
+            png = b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + ch(b"IDAT", zlib.compress(raw)) + ch(b"IEND", b"")
+            self.send_response(200); self.send_header("content-type", "image/png"); self.send_header("content-length", str(len(png))); self.end_headers(); self.wfile.write(png); return
+        if not self._api("GET"):
+            self.path = self.path.split("?")[0]
+            if self.path in ("/", "/index.html"):
+                b = open(os.path.join(ROOT, "index.html"), "rb").read() + guest.HINT.encode()
+                self.send_response(200); self.send_header("content-type", "text/html; charset=utf-8"); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+            super().do_GET()
+    def do_POST(self):
+        n = min(int(self.headers.get("content-length") or 0), 4000000); raw = self.rfile.read(n)
+        try: self._b = json.loads(raw or b"{}")
+        except Exception: self._b = {}
+        self._api("POST")
+    def do_PUT(self):
+        n = min(int(self.headers.get("content-length") or 0), 4000000); raw = self.rfile.read(n)
+        try: self._b = json.loads(raw or b"{}")
+        except Exception: self._b = {}
+        self._api("PUT")
+    def do_DELETE(self):
+        n = min(int(self.headers.get("content-length") or 0), 4000000); self.rfile.read(n); self._api("DELETE")
+    def end_headers(self):
+        self.send_header("cache-control", "no-store"); super().end_headers()
+
+ThreadingHTTPServer(("0.0.0.0", PORT), partial(H, directory=ROOT)).serve_forever()
