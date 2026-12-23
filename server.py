@@ -93,7 +93,7 @@ class H(SimpleHTTPRequestHandler):
         if not self.path.startswith("/api/"): return False
         pp = self.path[5:]; pp = pp.split("?")[0] if (pp.startswith("chats/") or pp.startswith("gchat/")) else pp; tk = (self.headers.get('authorization') or '').replace('Bearer ', '').strip(); q = self.path.partition('?')[2]; code = 200
         with LOCK:
-            b = getattr(self, '_b', None) or {}; BODY['b'] = b; pq = pp.split('?')[0]; res = guest.auth(m, pq, b)
+            b = getattr(self, '_b', None) or {}; BODY['b'] = b; pq = pp.split('?')[0]; res = guest.auth(m, pq, dict(b, _q=q))
             if res is None and tk and tk != 'x': res = guest.route(m, pq, q, b, guest.TOK[tk], ST) if tk in guest.TOK else (401, {'error': 'unauthorized'})
             if m != 'GET' and tk != 'x': guest.save()
             if res is None: res = route(m, pp)
