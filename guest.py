@@ -54,7 +54,7 @@ def route(m, p, q, b, me, ST):
         for t in [t for t, i in TOK.items() if i == me]: TOK.pop(t)
         t = "g" + secrets.token_urlsafe(18); TOK[t] = me; return {"token": t}
     if p == "me/delreq": [TOK.pop(t) for t in [t for t, i in TOK.items() if i == me]]; return {"ok": True, "until": now() + 21 * 86400000}
-    if p == "me/viewers": return {"n": 0}
+    if p == "me/viewers": return {"n": 0, "pro": True, "users": []}
     if p == "me/pins": U["pins"] = (b.get("pins") or [])[:3]; return {"pins": U["pins"]}
     if p == "me/refs": return {"refs": []}
     if p == "me/storage": return {"used": 0, "cap": 150 * 1024 * 1024}

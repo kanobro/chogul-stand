@@ -36,6 +36,9 @@ def route(m, p):
     p = p.split("?")[0]
     if p == "events": return {"events": [{"id": "ev1", "title": "Chogul Meetup · зима", "when": NOW + 20 * 86400000, "place": "Бишкек, коворкинг", "desc": "Питчи стартапов и знакомство с инвесторами.", "price": 200, "going": 12, "me": EVGO["me"]}]}
     if p == "events/ev1/go": EVGO["me"] = not EVGO["me"]; return {"ok": True}
+    if p.startswith("startups/public/"):
+        y = [z for z in ST + list(guest.OWN) if z["id"] == p[16:]]
+        return {"startup": {"id": y[0]["id"], "title": y[0]["title"], "short": y[0].get("short", ""), "look": y[0].get("look", [])}} if y else (404, {"error": "notfound"})
     if p == "events/public/ev1": return {"event": {"id": "ev1", "title": "Chogul Meetup · зима", "when": NOW + 20 * 86400000, "place": "Бишкек, коворкинг", "desc": "", "price": 200, "going": 12}}
     if p == "notifs": return {"items": [{"k": "inv", "n": "Азамат", "a": "1000 сом", "t": "AppleCatch", "sid": "s3", "ts": NOW - 60000}, {"k": "news", "text": "Добавили уведомления!", "ts": NOW - 120000}, {"k": "payok", "a": "Pro на месяц", "ts": NOW - 9000000}, {"k": "req", "n": "Айгерим К.", "t": "AppleCatch", "sid": "s3", "ts": NOW - 99000000}], "seen": NOW - 100000}
     if p == "payimg": return {"id": "q%d" % int(time.time() * 1000)}
