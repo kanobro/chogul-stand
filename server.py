@@ -1,6 +1,6 @@
 """Пробный стенд Chogul (выдуманные данные, не настоящий сайт): раздаёт public/ и отвечает выдуманными данными на /api/*.
 Запуск: python mock_server.py <папка public> <порт>"""
-import json, sys, time, os
+import json, sys, time, os, re
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from functools import partial
 
@@ -25,7 +25,8 @@ GROUP = {"title": "AppleCatch", "members": [{"id": "u1", "name": "Канимет
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 tgv = lambda x: None  # вход через Telegram на стенде не нужен
-import guest, threading
+import guest, threading, demo
+demo.fill(ST)
 LOCK = threading.RLock()
 BODY = {}
 BAN = {"u2": None}
@@ -45,7 +46,7 @@ def route(m, p):
     if p.startswith("startups/") and m == "PUT" and p.count("/") == 1:
         sid = p.split("/")[1]
         for s in ST:
-            if s["id"] == sid: s.update({k: v for k, v in BODY.get("b", {}).items() if k in ("title", "short", "full", "look", "cat", "city", "links", "logo", "pay")})
+            if s["id"] == sid: s.update({k: v for k, v in BODY.get("b", {}).items() if k in ("title", "short", "full", "look", "cat", "city", "links", "logo", "pay", "need", "priv", "hidM", "hidP", "ronly")})
         return {"ok": True}
     if p == "__lim": ME["lim"] = None if ME.get("lim") else {"until": NOW + 20 * 3600000}; return {"lim": ME["lim"]}
     if p == "__ban": MODE["banned"] = not MODE["banned"]; return {"banned": MODE["banned"]}
@@ -76,7 +77,7 @@ def route(m, p):
     if p == "me/pins": ME["pins"] = BODY.get("b", {}).get("pins", []); return {"pins": ME["pins"]}
     if p == "me": return {"user": ME, "admin": True, "followers": 12, "following": 7, "refs": 2}
     if p == "startups": return {"startups": ST}
-    if p == "joins": return {"ids": ["s1"], "pending": ["s2"], "rejected": []}
+    if p == "joins": return demo.joins("u1", {"ids": ["s1"], "pending": ["s2"], "rejected": []})
     if p == "chats": return {"chats": [{"cid": "dm_u1_u2", "title": "Фатима А.", "with": "Личные сообщения", "wid": "u2", "wph": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10' fill='%23e08a2e'/><circle cx='5' cy='4' r='2' fill='%23fff'/></svg>", "last": "🔥", "unread": 0}, {"cid": "s1_u1", "title": "SnapSeoul", "with": "Фатима А.", "last": "Здравствуйте!", "unread": 1}], "groups": [{"sid": "s3", "title": "AppleCatch", "unread": 2, "lby": "Фатима А.", "last": "Давай завтра в 15:00"}]}
     if p == "requests": return {"requests": [{"sid": "s3", "uid": "u4", "name": "Айгерим К.", "role": "Студент", "title": "AppleCatch", "about": "Учусь на инженера."}]}
     if p == "investments/pending": return {"pending": []}
@@ -94,6 +95,12 @@ class H(SimpleHTTPRequestHandler):
         pp = self.path[5:]; pp = pp.split("?")[0] if (pp.startswith("chats/") or pp.startswith("gchat/")) else pp; tk = (self.headers.get('authorization') or '').replace('Bearer ', '').strip(); q = self.path.partition('?')[2]; code = 200
         with LOCK:
             b = getattr(self, '_b', None) or {}; BODY['b'] = b; pq = pp.split('?')[0]; res = guest.auth(m, pq, dict(b, _q=q))
+            if res is None and re.match(r'startups/[^/]+/(people|invited)', pq):
+                gu = guest.USERS.get(guest.TOK.get(tk)) if tk != 'x' else None
+                res = demo.people(m, pq.split('/'), b, gu['id'] if gu else 'u1', ST + list(guest.OWN), '') if (gu or tk == 'x') else (401, {'error': 'unauthorized'})
+            if res is None and pq.split('/')[0] in ('posts', 'contracts'):
+                gu = guest.USERS.get(guest.TOK.get(tk)) if tk != 'x' else None
+                res = demo.route(m, pq, q, b, gu['id'] if gu else 'u1', gu['name'] if gu else 'Канимет', ST + list(guest.OWN)) if (gu or tk == 'x') else (401, {'error': 'unauthorized'})
             if res is None and tk and tk != 'x': res = guest.route(m, pq, q, b, guest.TOK[tk], ST) if tk in guest.TOK else (401, {'error': 'unauthorized'})
             if m != 'GET' and tk != 'x': guest.save()
             if res is None: res = route(m, pp)
@@ -107,6 +114,12 @@ class H(SimpleHTTPRequestHandler):
             # вход на тест-стенд одной ссылкой (только тест-стенд): ставит тестовый токен и открывает приложение
             b = "<!doctype html><meta charset=utf-8><script>localStorage.setItem('kurulush_tok','x');location.replace('/')</script>".encode()
             self.send_response(200); self.send_header("content-type", "text/html; charset=utf-8"); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+        dm = demo.media(self.path.split("?")[0])
+        if dm:
+            b, ct = dm; r = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("range") or ""); n = len(b)
+            if r: x, y = int(r[1]), min(int(r[2] or n - 1), n - 1); b = b[x:y + 1]; self.send_response(206); self.send_header("content-range", "bytes %d-%d/%d" % (x, y, n))
+            else: self.send_response(200)
+            self.send_header("accept-ranges", "bytes"); self.send_header("cache-control", "max-age=86400"); self.send_header("content-type", ct); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if "/media/" in self.path or "/payimg/" in self.path:
             import zlib, struct
             w = h = 64; raw = b"".join(b"\x00" + bytes([47, 107, 255] * w) if y % 16 < 8 else b"\x00" + bytes([255, 181, 71] * w) for y in range(h))

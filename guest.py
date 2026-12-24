@@ -81,8 +81,8 @@ def route(m, p, q, b, me, ST):
     if p == "startups" and m == "GET": return {"startups": allp}
     if p == "startups" and m == "POST":
         if len(mine) >= 5: return (429, {"error": "st_cap"})
-        x = {k: b.get(k) for k in ("title", "short", "full", "look", "need", "cat", "city", "links", "pay", "priv", "ronly")}
-        x.update(id="g" + secrets.token_hex(5), own=me, by=U["name"], ts=now(), members=0, ph=U.get("thumb"), oh=U.get("hat")); OWN.insert(0, x); return {"startup": x}
+        x = {k: b.get(k) for k in ("title", "short", "full", "look", "need", "cat", "city", "links", "pay", "priv", "hidM", "hidP", "ronly")}
+        x.update(id="g" + secrets.token_hex(5), own=me, by=U["name"], ts=now(), members=0, ph=U.get("thumb"), oh=U.get("hat")); OWN.insert(0, x); import demo; q = b.get("people") and demo.people("POST", ["startups", x["id"], "people"], {"ids": b["people"]}, me, [x], ""); return {"startup": x, "invited": q.get("n", 0) if isinstance(q, dict) else 0}
     if s[0] == "startups" and len(s) >= 2:
         x = next((y for y in mine if y["id"] == s[1]), None)
         if len(s) == 2:
@@ -92,7 +92,7 @@ def route(m, p, q, b, me, ST):
         if s[2] == "join":
             (J.discard if m == "DELETE" else J.add)(s[1]); return {"status": "pending"}
         return {"ok": True}
-    if p == "joins": return {"ids": [], "pending": list(J), "rejected": []}
+    if p == "joins": import demo; return demo.joins(me, {"ids": [], "pending": list(J), "rejected": []})
     if p == "requests": return {"requests": []}
     if p == "notifs": return {"items": [{"k": "gbox", "ts": U["ts"]}], "seen": SEEN.get(me, 0)}
     if p == "notifs/seen": SEEN[me] = now(); return {"ok": True}
