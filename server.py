@@ -33,9 +33,16 @@ BAN = {"u2": None}
 EVGO = {"me": False}
 LIM = {"u2": {"until": NOW + 20 * 3600000}}
 MODE = {"banned": False}
+SENT = {}  # отправленное с пробного аккаунта: живёт, пока стенд не перезапущен
 def route(m, p):
     p = p.split("?")[0]
-    if p == "events": return {"events": [{"id": "ev1", "title": "Chogul Meetup · зима", "when": NOW + 20 * 86400000, "place": "Бишкек, коворкинг", "desc": "Питчи стартапов и знакомство с инвесторами.", "price": 200, "going": 12, "me": EVGO["me"]}]}
+    if p == "events/ev1" and m == "PUT":
+        nb = BODY.get("b", {}); nr = [z for z in (nb.get("plan") or []) if isinstance(z, dict)]; ol = EVGO.get("plan", PLAN0); lg = nb.get("lang") or "ru"
+        EVGO["plan"] = [{"t": z.get("t"), "l": dict(ol[i]["l"] if len(ol) == len(nr) else {}, **{lg: z.get("x")})} for i, z in enumerate(nr)]
+        ED = EVGO.setdefault("ed", {}); ED.update({k: nb[k] for k in ("title", "place", "when", "seats") if k in nb}); dl = dict(ED.get("descL") or {"ru": "Питчи стартапов и знакомство с инвесторами."}); dl[lg] = nb.get("desc", ""); ED["descL"] = dl; ED["desc"] = dl.get("ru") or nb.get("desc", "")
+        return {"ok": True, "event": dict(ED, plan=EVGO["plan"]), "told": 0}
+    if p == "events": return {"events": [dict({"id": "ev1", "plan": EVGO.get("plan", PLAN0), "title": "Chogul Meetup · зима", "when": NOW + 20 * 86400000, "place": "Бишкек, коворкинг", "desc": "Питчи стартапов и знакомство с инвесторами.", "price": 200, "going": 12 + EVGO["me"], "me": EVGO["me"], "entry": "pass", "pass": 13 if EVGO["me"] else None, "tc": "0123456789abcdef" if EVGO["me"] else None}, **EVGO.get("ed", {}))]}
+    if p == "events/ev1/check": was = EVGO.get("in"); ok = BODY.get("b", {}).get("c") == "0123456789abcdef" and EVGO["me"]; EVGO["in"] = (was or NOW) if ok else was; return {"st": ("was" if was else "in") if ok else "bad", "at": was or NOW, "n": 13, "user": {"id": "u1", "name": "Канимет"}}
     if p == "events/ev1/go": EVGO["me"] = not EVGO["me"]; return {"ok": True}
     if p.startswith("startups/public/"):
         y = [z for z in ST + list(guest.OWN) if z["id"] == p[16:]]
@@ -70,7 +77,7 @@ def route(m, p):
         BAN["u2"] = {"until": NOW + 7 * 86400000, "reason": "Мошенничество"}; return {"ok": True, "ban": BAN["u2"]}
     if p == "hats/gbox":
         import random
-        W = {"grad": 13, "helm": 12, "bulb": 12, "chef": 12, "santa": 10, "elf": 9, "astro": 8, "kalpak": 5, "tebetei": 5, "team": 4, "tophat": 4, "laurel": 3, "halo": 2, "crown": 1}
+        W = {"grad": 11, "helm": 10, "bulb": 10, "chef": 10, "santa": 10, "elf": 9, "pirate": 8, "astro": 8, "kalpak": 5, "tebetei": 5, "team": 4, "tophat": 4, "laurel": 3, "halo": 2, "crown": 1}
         h = random.choices(list(W), weights=list(W.values()))[0]; ME["gbox"] = 0; ME["hats"].append({"i": len(ME["hats"]), "id": h, "n": 1, "at": NOW, "from": None}); return {"ok": True, "hat": h}
     if p == "hats/wear": ME["hat"] = BODY.get("b", {}).get("id") or None; return {"ok": True, "hat": ME["hat"]}
     if p == "me/viewers": return {"n": 12, "pro": True, "users": [{"id": "u2", "name": "Фатима А.", "uname": "fatima", "role": "Инвестор", "at": NOW - 3600000}, {"id": "u3", "name": "Эрлан Б.", "uname": "erlan", "role": "Разработчик", "at": NOW - 86400000}]}
@@ -81,12 +88,35 @@ def route(m, p):
     if p == "chats": return {"chats": [{"cid": "dm_u1_u2", "title": "Фатима А.", "with": "Личные сообщения", "wid": "u2", "wph": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10' fill='%23e08a2e'/><circle cx='5' cy='4' r='2' fill='%23fff'/></svg>", "last": "🔥", "unread": 0}, {"cid": "s1_u1", "title": "SnapSeoul", "with": "Фатима А.", "last": "Здравствуйте!", "unread": 1}], "groups": [{"sid": "s3", "title": "AppleCatch", "unread": 2, "lby": "Фатима А.", "last": "Давай завтра в 15:00"}]}
     if p == "requests": return {"requests": [{"sid": "s3", "uid": "u4", "name": "Айгерим К.", "role": "Студент", "title": "AppleCatch", "about": "Учусь на инженера."}]}
     if p == "investments/pending": return {"pending": []}
-    if p.startswith("gchat/") and m == "GET" and p.count("/") == 1: return GROUP
-    if p.startswith("chats/") and p.endswith("/messages") and m == "GET": return {"messages": [{"k": "s1_u1:1:a", "from": "u2", "text": "Здравствуйте! Интересная идея.", "ts": NOW - 900000, "rx": {"👍": ["u1"]}}, {"k": "s1_u1:2:b", "from": "u1", "text": "Спасибо!", "ts": NOW - 600000, "ed": NOW - 500000, "re": {"k": "s1_u1:1:a", "name": "Фатима А.", "text": "Здравствуйте! Интересная идея."}}, {"k": "s1_u1:3:c", "from": "u2", "text": "Смотрите расчёт", "ts": NOW - 300000, "fw": {"name": "Эрлан Б."}, "rx": {"❤️": ["u1", "u2"], "😂": ["x%d" % i for i in range(1500)], "🔥": ["u3"]}}, {"k": "s1_u1:4:d", "from": "u2", "text": "🔥", "ts": NOW - 200000}, {"k": "s1_u1:5:e", "from": "u1", "text": "Отлично 👍😎 договорились!", "ts": NOW - 100000}], "pins": [{"k": "s1_u1:1:a", "text": "Здравствуйте! Интересная идея."}]}
+    if m == "POST" and p.endswith("/messages") and p.count("/") == 2 and p.split("/")[0] in ("chats", "gchat"):
+        b, t, cid = BODY.get("b") or {}, int(time.time() * 1000), p.split("/")[1]; tx = str(b.get("text") or "")[:2000]
+        if tx: L = SENT.setdefault(cid, []); L.append({"k": "%s:%d:x%d" % (cid, t, len(L)) + demo.tail("u1", cid, b), "from": "u1", "name": "Канимет", "text": tx, "ts": t}); del L[:-50]
+        return {"ok": True}
+    if p.startswith("gchat/") and m == "GET" and p.count("/") == 1: return dict(GROUP, meta=dict(GROUP["meta"], topics=demo.TOP.get(("u1", p.split("/")[1]), [])), messages=GROUP["messages"] + SENT.get(p.split("/")[1], []))
+    if p.startswith("chats/") and p.endswith("/messages") and m == "GET": return {"messages": [{"k": "s1_u1:1:a", "from": "u2", "text": "Здравствуйте! Интересная идея.", "ts": NOW - 900000, "rx": {"👍": ["u1"]}}, {"k": "s1_u1:2:b", "from": "u1", "text": "Спасибо!", "ts": NOW - 600000, "ed": NOW - 500000, "re": {"k": "s1_u1:1:a", "name": "Фатима А.", "text": "Здравствуйте! Интересная идея."}}, {"k": "s1_u1:3:c", "from": "u2", "text": "Смотрите расчёт", "ts": NOW - 300000, "fw": {"name": "Эрлан Б."}, "rx": {"❤️": ["u1", "u2"], "😂": ["x%d" % i for i in range(1500)], "🔥": ["u3"]}}, {"k": "s1_u1:4:d", "from": "u2", "text": "🔥", "ts": NOW - 200000}, {"k": "s1_u1:5:e", "from": "u1", "text": "Отлично 👍😎 договорились!", "ts": NOW - 100000}] + SENT.get(p.split("/")[1], []), "pins": [{"k": "s1_u1:1:a", "text": "Здравствуйте! Интересная идея."}]}
     if p.startswith("chats/"): return {"ok": True}
     if p.startswith("users/"): return {"user": {"id": "u2", "name": "Фатима А.", "uname": "fatima", "role": "Инвестор", "about": "Инвестирую в ритейл.", "pro": True, "pins": ["s1"]}, "projects": [ST[0], dict(ST[2], id="s9", title="Второй проект Фатимы", own="u2")], "followers": 40, "following": 3, "isFollowing": False, "ban": BAN["u2"], "plat": False, "same": [{"id": "u3", "name": "Эрлан Б.", "role": "Бизнесмен"}], "invited": [{"id": "u4", "name": "Айгерим К.", "role": "Студент", "ts": NOW - 86400000}, {"id": "u5", "name": "Нурбек Т.", "role": "Студент", "ts": NOW - 2 * 86400000}], "invitedX": [{"id": "u6", "name": "Тест Тестов", "role": "Студент", "ts": NOW - 3600000}], "proInfo": {"plan": "month", "until": NOW + 20 * 86400000}}
     if p == "pay/info": return {"card": "MBank 0700 000 000, Канимет У.", "rate": 88, "hasQr": False}
     return {"ok": True}
+
+BLKS, BLKN = {}, {}
+
+GO = """<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Chogul</title>
+<style>html,body{height:100%;margin:0}body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:linear-gradient(135deg,#7C74FF,#2B1BB0);color:#fff;font:600 20px system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}button{border:0;border-radius:16px;padding:14px 28px;font:inherit;background:#fff;color:#3525B8}small{font-weight:400;opacity:.85}</style>
+<div id="t">Открываем Chogul…</div><small>Пробная версия: регистрация не нужна</small><button id="b" hidden onclick="go()">Ещё раз</button>
+<script>
+var L=localStorage,rnd=function(n){return Array.from(crypto.getRandomValues(new Uint8Array(n)),function(x){return x.toString(16).padStart(2,"0")}).join("")};
+function api(p,b,t){return fetch("/api/"+p,{method:b?"POST":"GET",headers:Object.assign({"content-type":"application/json"},t?{authorization:"Bearer "+t}:{}),body:b?JSON.stringify(b):undefined}).then(function(r){return r.json().then(function(d){return{ok:r.ok,d:d}})})}
+function enter(t){L.setItem("chogul_tok",t);location.replace("/")}
+async function go(){var B=document.getElementById("b"),T=document.getElementById("t");B.hidden=true;T.textContent="Открываем Chogul…";
+try{var k=L.getItem("chogul_tok");if(k&&k!=="x"){var me=await api("me",null,k);if(me.ok)return enter(k)}
+var g=L.getItem("stand_google");if(!g){g=rnd(8);L.setItem("stand_google",g)}
+var a=await api("auth/google",{credential:g});if(a.ok&&a.d.token)return enter(a.d.token);if(!a.ok)throw 0;
+var n=rnd(3),q=await api("register",{ticket:a.d.ticket,name:"Гость "+(1000+parseInt(n,16)%9000),uname:"guest_"+n,role:"Инвестор"});
+if(!q.ok)throw 0;enter(q.d.token)}catch(e){T.textContent="Не получилось открыть. Проверьте интернет";B.hidden=false}}
+go()</script></html>"""
+
+PLAN0 = [{"t": "18:00", "l": {"ru": "Встреча гостей"}}, {"t": "18:30", "l": {"ru": "Питчи стартапов"}}, {"t": "19:30", "l": {"ru": "Знакомство с инвесторами"}}, {"t": "20:30", "l": {"ru": "Лотерея и свободное общение"}}]
 
 class H(SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -101,18 +131,33 @@ class H(SimpleHTTPRequestHandler):
             if res is None and pq.split('/')[0] in ('posts', 'contracts'):
                 gu = guest.USERS.get(guest.TOK.get(tk)) if tk != 'x' else None
                 res = demo.route(m, pq, q, b, gu['id'] if gu else 'u1', gu['name'] if gu else 'Канимет', ST + list(guest.OWN)) if (gu or tk == 'x') else (401, {'error': 'unauthorized'})
+            if res is None and re.match(r'gchat/[^/]+/(topics|move)', pq):
+                gu = guest.USERS.get(guest.TOK.get(tk)) if tk != 'x' else None
+                res = demo.topics(m, pq.split('/'), b, gu['id'], guest.MSG.get((gu['id'], 'g', pq.split('/')[1]), [])) if gu else demo.topics(m, pq.split('/'), b, 'u1', GROUP["messages"] + SENT.get(pq.split('/')[1], [])) if tk == 'x' else (401, {'error': 'unauthorized'})
+            if res is None and re.match(r'gchat/[^/]+/tasks', pq):
+                gu = guest.USERS.get(guest.TOK.get(tk)) if tk != 'x' else None
+                res = demo.tasks(m, pq.split('/'), b, gu['id'], gu['name'], [{"id": gu['id'], "name": gu['name']}]) if gu else demo.tasks(m, pq.split('/'), b, 'u1', 'Канимет', GROUP["members"]) if tk == 'x' else (401, {'error': 'unauthorized'})
             if res is None and tk and tk != 'x': res = guest.route(m, pq, q, b, guest.TOK[tk], ST) if tk in guest.TOK else (401, {'error': 'unauthorized'})
             if m != 'GET' and tk != 'x': guest.save()
             if res is None: res = route(m, pp)
             res = json.loads(json.dumps(res))
+            _z = pq.split('/'); _bk = BLKS.setdefault(tk, {})
+            if len(_z) == 3 and _z[0] == 'users' and _z[2] == 'block' and not isinstance(res, list):
+                (_bk.pop(_z[1], None) if m == 'DELETE' else _bk.__setitem__(_z[1], BLKN.get(_z[1], {'id': _z[1], 'name': 'Пользователь'}))); res = {'ok': True}
+            elif len(_z) == 2 and _z[0] == 'users' and m == 'GET' and isinstance(res, dict) and res.get('user'): BLKN[_z[1]] = res['user']; res['iBlocked'] = _z[1] in _bk
+            elif pq == 'blocks' and m == 'GET' and isinstance(res, dict): res = {'users': list(_bk.values())}
         if isinstance(res, list): code, res = res
         body = json.dumps(res, ensure_ascii=False).encode()
         self.send_response(code); self.send_header("content-type", "application/json; charset=utf-8")
         self.send_header("content-length", str(len(body))); self.end_headers(); self.wfile.write(body); return True
     def do_GET(self):
+        if self.path.split("?")[0] == "/go":
+            # QR на презентации: у каждого телефона свой пробный аккаунт инвестора без регистрации (только тест-стенд); повторный заход — в тот же аккаунт
+            b = GO.encode()
+            self.send_response(200); self.send_header("content-type", "text/html; charset=utf-8"); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         if self.path.split("?")[0] == "/test":
             # вход на тест-стенд одной ссылкой (только тест-стенд): ставит тестовый токен и открывает приложение
-            b = "<!doctype html><meta charset=utf-8><script>localStorage.setItem('kurulush_tok','x');location.replace('/')</script>".encode()
+            b = "<!doctype html><meta charset=utf-8><script>localStorage.setItem('chogul_tok','x');location.replace('/')</script>".encode()
             self.send_response(200); self.send_header("content-type", "text/html; charset=utf-8"); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
         dm = demo.media(self.path.split("?")[0])
         if dm:

@@ -5,13 +5,13 @@ USERS, TOK, MAIL, TICK = {}, {}, {}, {}      # id->user, token->id, почта->
 OWN, JOIN, MSG, FOL, SEEN = [], {}, {}, {}, {}  # проекты гостей, заявки, сообщения, подписки
 PEOPLE = {"u1": ("Канимет", "kanobro", "Стартапер", "Делаю платформу для стартапов в Кыргызстане."), "u2": ("Фатима А.", "fatima", "Инвестор", "Инвестирую в ритейл."),
           "u3": ("Эрлан Б.", "erlan", "Бизнесмен", "Ищу партнёров для производства."), "u4": ("Айгерим К.", "aigerim", "Студент", "Учусь на инженера.")}
-GBW = {"grad": 13, "helm": 12, "bulb": 12, "chef": 12, "santa": 10, "elf": 9, "astro": 8, "kalpak": 5, "tebetei": 5, "team": 4, "tophat": 4, "laurel": 3, "halo": 2, "crown": 1}
+GBW = {"grad": 11, "helm": 10, "bulb": 10, "chef": 10, "santa": 10, "elf": 9, "pirate": 8, "astro": 8, "kalpak": 5, "tebetei": 5, "team": 4, "tophat": 4, "laurel": 3, "halo": 2, "crown": 1}
 HINT = """<script>/* только тест-стенд: настоящего Google нет — кнопка сразу ведёт на «Создайте аккаунт» (имя, роль, соглашение), дальше работает обычный код приложения; повторно на том же устройстве — вход в тот же аккаунт */
 document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest('[data-a="google"]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();if(b.dataset.w)return;b.dataset.w=1;
 var k=localStorage.getItem("stand_google");if(!k){k=Array.from(crypto.getRandomValues(new Uint8Array(8)),function(x){return x.toString(16).padStart(2,"0")}).join("");localStorage.setItem("stand_google",k)}
 api("POST","auth/google",{credential:k,device:DEV}).then(function(r){b.dataset.w="";if(r.ok&&r.d.token)return finishLogin(r.d,false).then(render);if(r.ok&&r.d.ticket){S.auth=Object.assign({},S.auth,{ticket:r.d.ticket,g:true,contact:"",kind:"google",err:""});toReg(S.auth);S.regMore=true;render()}else toast("Нет интернета — проверьте связь и попробуйте ещё раз")})},true);
 /* подсказки, что почта и код ненастоящие */setInterval(function(){
-var l=localStorage.getItem("kurulush_lang")||"ru",T={ru:["Пробная версия: почту и пароль можно придумать, настоящие не вводите.","Письмо не придёт. Введите любые 6 цифр","например"],ky:["Сынамык версия: почтаны жана сырсөздү ойлоп тапсаңыз болот, чыныгысын жазбаңыз.","Кат келбейт. Каалаган 6 санды жазыңыз","мисалы"],en:["Trial version: make up an email and password, do not enter real ones.","No email will come. Enter any 6 digits","for example"]}[l]||[];
+var l=localStorage.getItem("chogul_lang")||"ru",T={ru:["Пробная версия: почту и пароль можно придумать, настоящие не вводите.","Письмо не придёт. Введите любые 6 цифр","например"],ky:["Сынамык версия: почтаны жана сырсөздү ойлоп тапсаңыз болот, чыныгысын жазбаңыз.","Кат келбейт. Каалаган 6 санды жазыңыз","мисалы"],en:["Trial version: make up an email and password, do not enter real ones.","No email will come. Enter any 6 digits","for example"]}[l]||[];
 function box(id,html,big){var p=document.getElementById(id);if(!p){p=document.createElement("p");p.id=id;p.setAttribute("data-nt","1");p.style.cssText="margin:8px 0 12px;padding:"+(big?"14px 16px":"9px 12px")+";border-radius:14px;background:#FFF1CC;color:#5B4300;font-size:"+(big?17:14)+"px;line-height:1.35;"+(big?"font-weight:600;border:2px solid #FFC53D":"")}if(p.dataset.l!==l){p.dataset.l=l;p.innerHTML=html}return p}
 var c=document.getElementById("cd");if(c){if(!document.getElementById("stn_cd")||document.getElementById("stn_cd").dataset.l!==l){var b=box("stn_cd",T[1]+"<br><span style='font-weight:400;font-size:15px'>"+T[2]+" 123456</span>",1);if(!b.isConnected)c.insertAdjacentElement("beforebegin",b)}c.placeholder="123456";var s=c.closest("#app");if(s){var m=s.querySelector("h1+p.mut");if(m)m.style.display="none";var q=s.querySelector("[data-a=resend]");if(q)q.style.display="none"}}
 var e=document.getElementById("ct");if(e&&(!document.getElementById("stn_ct")||document.getElementById("stn_ct").dataset.l!==l)){var x=box("stn_ct",T[0]);if(!x.isConnected)e.insertAdjacentElement("afterend",x)}
@@ -70,7 +70,7 @@ def route(m, p, q, b, me, ST):
     if p == "me/viewers": return {"n": 0, "pro": True, "users": []}
     if p == "me/pins": U["pins"] = (b.get("pins") or [])[:3]; return {"pins": U["pins"]}
     if p == "me/refs": return {"refs": []}
-    if p == "me/storage": return {"used": 0, "cap": 150 * 1024 * 1024}
+    if p == "me/storage": return {"today": 0, "limit": 300 * 1024 * 1024}
     if p.startswith("me/"): return {"ok": True}
     if p == "me":
         if m == "PUT":
@@ -112,12 +112,12 @@ def route(m, p, q, b, me, ST):
         k = (me, s[0][0], s[1]); L = MSG.setdefault(k, [])
         if s[0] == "gchat" and not any(x["id"] == s[1] for x in mine): return (403, {"error": "forbidden"})
         if len(s) == 3 and s[2] == "messages" and m == "POST":
-            t = now(); a = {"k": "%s:%d:%s" % (("g:" + s[1]) if s[0] == "gchat" else s[1], t, secrets.token_hex(3)), "from": me, "name": U["name"], "text": str(b.get("text") or "")[:2000], "ts": t}
+            t = now(); a = {"k": "%s:%d:%s" % (("g:" + s[1]) if s[0] == "gchat" else s[1], t, secrets.token_hex(3)) + (demo.tail(me, s[1], b) if s[0] == "gchat" else ""), "from": me, "name": U["name"], "text": str(b.get("text") or "")[:2000], "ts": t}
             if b.get("re"): a["re"] = b["re"]
             L.append(a); del L[:-200]; return {"ok": True, "message": a}
         if s[0] == "chats" and m == "DELETE": MSG.pop(k, None); return {"ok": True}
         if m == "GET" and s[0] == "chats": return {"messages": L, "pins": []}
-        if m == "GET": return {"title": next(x["title"] for x in mine if x["id"] == s[1]), "members": [{"id": me, "name": U["name"], "uname": U["uname"], "owner": True}], "messages": L, "pins": [], "owner": True, "admin": True, "mute": False, "meta": {"photo": None, "desc": "", "perm": {"info": False, "media": True}, "slow": 0}}
+        if m == "GET": return {"title": next(x["title"] for x in mine if x["id"] == s[1]), "members": [{"id": me, "name": U["name"], "uname": U["uname"], "owner": True}], "messages": L, "pins": [], "owner": True, "admin": True, "mute": False, "meta": {"photo": None, "desc": "", "perm": {"info": False, "media": True}, "topics": demo.TOP.get((me, s[1]), [])}}
         return {"ok": True}
     if p == "users": 
         w = (re.search(r"q=([^&]*)", q) or [None, ""])[1]; from urllib.parse import unquote

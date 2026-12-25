@@ -129,3 +129,42 @@ def route(m, p, q, b, me, name, ST):
         else: return (409, {"error": "state"})
         return {"ok": True, "contract": out(d)}
     return None
+
+TASKS = {}
+def tasks(m, s, b, me, name, ppl):
+    """задачи команды на пробном стенде"""
+    import time, secrets
+    L = TASKS.setdefault((me, s[1]), [])
+    if m == "GET": return {"tasks": L, "users": ppl}
+    if len(s) == 3:
+        if not str(b.get("t") or "").strip(): return (400, {"error": "fields"})
+        v = {"id": secrets.token_hex(5), "t": str(b["t"])[:200], "u": b.get("u"), "due": b.get("due"), "by": me, "bn": name, "ts": int(time.time() * 1000), "d": 0, "can": True}; L.append(v); del L[:-100]; return {"ok": True, "task": v}
+    v = next((x for x in L if x["id"] == s[3]), None)
+    if not v: return (404, {"error": "notfound"})
+    if m == "DELETE": L.remove(v); return {"ok": True}
+    for k in ("t", "u", "due"):
+        if k in b: v[k] = b[k]
+    if "d" in b: v["d"] = int(time.time() * 1000) if b["d"] else 0
+    return {"ok": True, "task": v}
+
+TOP = {}
+def tail(me, sid, b):
+    return "-" + b["tp"] if b.get("tp") and any(x["id"] == b["tp"] for x in TOP.get((me, sid), [])) else ""
+def topics(m, s, b, me, L):
+    """темы чата проекта на пробном стенде: создать, назвать, удалить, перенести сообщение"""
+    import re, secrets
+    T = TOP.setdefault((me, s[1]), [])
+    if s[2] == "move":
+        v = next((x for x in L if x.get("k") == b.get("k")), None)
+        if not v: return (404, {"error": "notfound"})
+        v["k"] = re.sub(r"-[0-9a-f]{6}$", "", v["k"]) + tail(me, s[1], b); return {"ok": True, "k": v["k"]}
+    n = str(b.get("n") or "").strip()[:30]
+    if len(s) == 3:
+        if any(x["n"].lower() == n.lower() for x in T) or n.lower() in ("общий", "general", "жалпы"): return (409, {"error": "tp_same"})
+        if len(T) >= 20: return (409, {"error": "tp_full"})
+        v = {"id": secrets.token_hex(3), "n": n}; T.append(v); return {"ok": True, "topic": v}
+    v = next((x for x in T if x["id"] == s[3]), None)
+    if not v: return (404, {"error": "notfound"})
+    if m == "DELETE": T.remove(v)
+    else: v["n"] = n
+    return {"ok": True}
