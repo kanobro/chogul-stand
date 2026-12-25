@@ -40,7 +40,7 @@ def text(d):
     elif d["kind"] == "team": L += ["1. О ЧЁМ ДОГОВОР", "1.1. Роль: %s." % f.get("role"), "1.2. Обязанности: %s" % f.get("duty"), "1.3. Доля: %s%%." % (f.get("share") or 0)]
     else: L += ["1. О ЧЁМ СОГЛАШЕНИЕ", "1.1. Закрытые сведения: %s" % f.get("goal"), "1.2. Срок: %s г." % (f.get("term") or 3)]
     if f.get("extra"): L += ["", "ДОПОЛНИТЕЛЬНЫЕ УСЛОВИЯ", f["extra"]]
-    return "\n".join(L + ["", "ПОДПИСИ", "Подпись подтверждается паролем или кодом из письма. Chogul не сторона договора и не принимает деньги.", "", "Это пробный стенд: договор здесь ненастоящий."])
+    return "\n".join(L + ["", "ПОДПИСИ", "Chogul не сторона договора и не принимает деньги.", "", "Это пробный стенд: договор здесь ненастоящий."])
 def out(d, full=True):
     r = {k: v for k, v in d.items() if full or k != "text"}
     if full: r["signs"] = "ПОДПИСИ\n" + "\n".join(x["full"] + " — подписано " + time.strftime("%d.%m.%Y, %H:%M", time.gmtime(x["at"] / 1000 + 21600)) for x in (d["a"], d["b"]) if x.get("at"))
@@ -168,3 +168,117 @@ def topics(m, s, b, me, L):
     if m == "DELETE": T.remove(v)
     else: v["n"] = n
     return {"ok": True}
+
+# СВОИ ФАЙЛЫ, ПУБЛИКАЦИИ, ЛАЙКИ И БИЛЕТ каждого гостя (25.12): раньше фото и посты гостей молча пропадали, а лайки и «Пойду» были общими на всех.
+# Посты и фото гостя видит только он сам: стенд открыт всем, чужое там показывать незачем.
+import base64
+FD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guest_media"); FILES = {}; LIKED = set(); CLIKED = set(); GOING = {}
+FT = {"image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm", "video/quicktime"}; FCAP, PSZ = 200 << 20, 3 << 20
+def _raw(b):
+    try: return base64.b64decode(str(b.get("data") or ""))
+    except Exception: return b""
+def _put(b, me):
+    """новый файл или следующая часть: (ошибка, запись, загружен ли целиком)"""
+    raw = _raw(b)
+    if b.get("id"):
+        f = FILES.get(str(b["id"])); i = int(b.get("part") or 0)
+        if not f or f["own"] != me or not 1 <= i < f["n"] or i in f["got"]: return (400, {"error": "part"}), None, False
+    else:
+        n = int(b.get("parts") or 1); size = int(b.get("size") or len(raw)) if n > 1 else len(raw); i = 0
+        if b.get("type") not in FT: return (400, {"error": "type"}), None, False
+        if not raw or size > 50 << 20 or n != max(1, -(-size // PSZ)) and n > 1: return (413, {"error": "size"}), None, False
+        f = {"id": secrets.token_hex(8), "own": me, "type": b["type"], "n": n, "size": size, "got": set(), "name": str(b.get("name") or "")[:80]}
+        while FILES and sum(x["size"] for x in FILES.values()) + size > FCAP: drop(next(iter(FILES)))
+        FILES[f["id"]] = f
+    os.makedirs(FD, exist_ok=True); open(os.path.join(FD, "%s.%d" % (f["id"], i)), "wb").write(raw); f["got"].add(i)
+    return None, f, len(f["got"]) == f["n"]
+def drop(i):
+    f = FILES.pop(i, None)
+    for k in range(f["n"] if f else 0):
+        try: os.remove(os.path.join(FD, "%s.%d" % (i, k)))
+        except OSError: pass
+def blob(path, q, me):
+    """файл гостя: (данные, вид, частей) — только его владельцу"""
+    m = re.search(r"/media/([0-9a-f]{16})$", path); f = m and FILES.get(m[1])
+    if not f or f["own"] != me: return None
+    i = min(f["n"] - 1, int((re.search(r"part=(\d+)", q or "") or [0, 0])[1]))
+    try: return open(os.path.join(FD, "%s.%d" % (f["id"], i)), "rb").read(), f["type"], f["n"]
+    except OSError: return None
+def _it(f, k): return dict({k: f["id"], "type": f["type"]}, **({"name": f["name"]} if k == "id" else {}), **({"parts": f["n"], "size": f["size"]} if f["n"] > 1 else {}))
+def see(x, me): return dict(x, liked=(x["id"], me) in LIKED) if x["a"] != me or x.get("g") else dict(x, liked=(x["id"], me) in LIKED)
+def first(m, p, q, b, me, name, ST):
+    """вызывается раньше остальных разделов; None — не наше"""
+    s = p.split("/")
+    if s[0] == "startups" and len(s) >= 3 and s[2] == "media" and m != "GET":
+        x = next((y for y in ST if y["id"] == s[1]), None)
+        if not x: return (404, {"error": "notfound"})
+        if x["own"] != me: return (403, {"error": "forbidden"})
+        L = x.setdefault("media", [])
+        if m == "PUT" or m == "DELETE":
+            j = next((i for i, z in enumerate(L) if len(s) > 3 and z["id"] == s[3]), -1)
+            if j < 0: return (404, {"error": "notfound"})
+            if m == "DELETE": drop(L.pop(j)["id"])
+            elif "at" in b: z = L.pop(j); L.insert(max(0, min(len(L), int(b["at"] or 0))), z)
+            else: return None
+            return {"ok": True, "media": L}
+        if not b.get("id") and not b.get("rep") and len(L) >= 8: return (409, {"error": "limit"})
+        e, f, done = _put(b, me)
+        if e: return e
+        if b.get("rep"): f["rep"] = b["rep"]
+        if done:
+            j = next((i for i, z in enumerate(L) if z["id"] == f.get("rep")), -1)
+            if j >= 0: drop(L[j]["id"]); L[j] = _it(f, "id")
+            else: L.append(_it(f, "id"))
+        return {"ok": True, "id": f["id"], "done": done, "media": L}
+    if p == "events/ev1/go" and me != "u1": GOING.pop(me) if me in GOING else GOING.__setitem__(me, secrets.token_hex(8)); return {"ok": True, "going": me in GOING, "pass": 13}
+    if s[0] != "posts": return None
+    if p == "posts/media" and m == "POST":
+        e, f, done = _put(b, me)
+        return e or dict(_it(f, "mid"), done=done)
+    if p == "posts/mine":
+        if m == "DELETE":
+            for L in CMS.values(): L[:] = [c for c in L if not (c["k"] == b.get("c") and c["u"] == me)]
+            for x in POSTS:
+                if x["id"] in CMS: x["comments"] = len(CMS[x["id"]])
+            return {"ok": True}
+        if "k=comments" in q: return {"items": [{"k": c["k"], "text": c["text"], "ts": c["ts"], "post": {"id": x["id"], "u": {"name": NM.get(x["a"], name)}, "item": (x["items"] or [None])[0]}} for x in POSTS for c in CMS.get(x["id"], []) if c["u"] == me][::-1]}
+        return {"items": [{"post": see(x, me)} for x in POSTS if (x["id"], me) in LIKED]}
+    if p == "posts" and m == "POST":
+        it = [_it(FILES[i], "mid") for i in (b.get("mids") or [])[:10] if i in FILES and FILES[i]["own"] == me]; tx = str(b.get("text") or "").strip()[:2000]
+        if not it and not tx: return (400, {"error": "empty"})
+        T = {y["id"]: y["title"] for y in ST}
+        x = {"id": secrets.token_hex(6), "kind": "post", "a": me, "g": 1, "sid": None, "ts": now(), "items": it, "text": tx, "tags": [], "sp": [{"id": i, "t": T[i]} for i in (b.get("sp") or []) if i in T], "likes": 0, "liked": False, "comments": 0, "views": 0}
+        x.update({k: b[k] for k in ("geo", "hl", "nc", "vis") if b.get(k)}); POSTS.insert(0, x)
+        if len(POSTS) > 600: POSTS[:] = POSTS[:500]
+        return {"ok": True, "post": x}
+    x = next((y for y in POSTS if len(s) > 1 and y["id"] == s[1]), None)
+    if p == "posts" and m == "GET":
+        u = (re.search(r"(?:^|&)u=([^&]*)", q) or [None, ""])[1]; return {"posts": [see(y, me) for y in POSTS if y["a"] == u and (not y.get("g") or me == u)]}
+    if not x or x.get("g") and x["a"] != me: return (404, {"error": "notfound"})
+    if len(s) == 2:
+        if m == "GET": return {"post": see(x, me)}
+        if x["a"] != me: return (403, {"error": "forbidden"})
+        if m == "DELETE":
+            for i in x["items"]: drop(i["mid"])
+            POSTS.remove(x); return {"ok": True}
+        for k in ("hl", "nc", "vis"):
+            if k in (b.get("set") or {}): x[k] = b["set"][k]
+        if "text" in b: x["text"] = str(b["text"])[:2000]; x["ed"] = now()
+        if "items" in b: x["items"] = [i for k in b["items"] for i in x["items"] if i["mid"] == k]
+        return {"ok": True, "post": see(x, me)}
+    if len(s) == 3 and s[2] == "like":
+        k = (x["id"], me); on = m == "POST"
+        if on != (k in LIKED): (LIKED.add if on else LIKED.discard)(k); x["likes"] += 1 if on else -1
+        return {"likes": x["likes"], "liked": on}
+    if len(s) == 3 and s[2] == "likes" and x.get("g"): return {"users": [{"id": me, "name": name}] if (x["id"], me) in LIKED else []}
+    if len(s) == 3 and s[2] == "seen" and m == "POST":
+        if x["a"] != me: x["views"] += 1
+        return {"ok": True, "views": x["views"]}
+    if len(s) == 5 and s[2] == "comments" and s[4] == "like":
+        k = (s[3], me); on = m == "POST"; (CLIKED.add if on else CLIKED.discard)(k); return {"ok": True, "lk": sum(1 for z in CLIKED if z[0] == s[3]), "liked": on}
+    if len(s) == 4 and s[2] == "comments" and m == "DELETE":
+        c = next((c for c in CMS.get(x["id"], []) if c["k"] == s[3]), None)
+        if c and c["u"] != me and x["a"] != me: return (403, {"error": "forbidden"})
+    if len(s) == 3 and s[2] == "comments" and m == "GET":
+        r = route(m, p, q, b, me, name, ST); return {"comments": [dict(c, liked=(c["k"], me) in CLIKED, lk=sum(1 for z in CLIKED if z[0] == c["k"])) for c in r["comments"]]}
+    return None

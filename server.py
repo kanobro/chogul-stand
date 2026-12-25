@@ -50,6 +50,10 @@ def route(m, p):
     if p == "events/public/ev1": return {"event": {"id": "ev1", "title": "Chogul Meetup · зима", "when": NOW + 20 * 86400000, "place": "Бишкек, коворкинг", "desc": "", "price": 200, "going": 12}}
     if p == "notifs": return {"items": [{"k": "inv", "n": "Азамат", "a": "1000 сом", "t": "AppleCatch", "sid": "s3", "ts": NOW - 60000}, {"k": "news", "text": "Добавили уведомления!", "ts": NOW - 120000}, {"k": "payok", "a": "Pro на месяц", "ts": NOW - 9000000}, {"k": "req", "n": "Айгерим К.", "t": "AppleCatch", "sid": "s3", "ts": NOW - 99000000}], "seen": NOW - 100000}
     if p == "payimg": return {"id": "q%d" % int(time.time() * 1000)}
+    if m == "PUT" and re.match(r"startups/[^/]+/media/[^/]+$", p) and "at" in (BODY.get("b") or {}):
+        L = demo.P.get(p.split("/")[1], []); j = next((i for i, z in enumerate(L) if z["id"] == p.split("/")[3]), -1)
+        if j >= 0: z = L.pop(j); L.insert(max(0, min(len(L), int(BODY["b"]["at"] or 0))), z)
+        return {"media": L}
     if p.startswith("startups/") and m == "PUT" and p.count("/") == 1:
         sid = p.split("/")[1]
         for s in ST:
@@ -125,6 +129,8 @@ class H(SimpleHTTPRequestHandler):
         pp = self.path[5:]; pp = pp.split("?")[0] if (pp.startswith("chats/") or pp.startswith("gchat/")) else pp; tk = (self.headers.get('authorization') or '').replace('Bearer ', '').strip(); q = self.path.partition('?')[2]; code = 200
         with LOCK:
             b = getattr(self, '_b', None) or {}; BODY['b'] = b; pq = pp.split('?')[0]; res = guest.auth(m, pq, dict(b, _q=q))
+            _gu = guest.USERS.get(guest.TOK.get(tk)) if tk != 'x' else None; _me = _gu['id'] if _gu else 'u1'
+            if res is None and (_gu or tk == 'x'): res = demo.first(m, pq, q, b, _me, _gu['name'] if _gu else 'Канимет', ST + list(guest.OWN))
             if res is None and re.match(r'startups/[^/]+/(people|invited)', pq):
                 gu = guest.USERS.get(guest.TOK.get(tk)) if tk != 'x' else None
                 res = demo.people(m, pq.split('/'), b, gu['id'] if gu else 'u1', ST + list(guest.OWN), '') if (gu or tk == 'x') else (401, {'error': 'unauthorized'})
@@ -141,6 +147,9 @@ class H(SimpleHTTPRequestHandler):
             if m != 'GET' and tk != 'x': guest.save()
             if res is None: res = route(m, pp)
             res = json.loads(json.dumps(res))
+            if _gu and pq == 'events' and isinstance(res, dict):
+                for _e in res.get('events', []):
+                    if _e['id'] == 'ev1': _c = demo.GOING.get(_me); _e.update(going=12 + len(demo.GOING), me=bool(_c), tc=_c, **{'pass': 13 if _c else None})
             _z = pq.split('/'); _bk = BLKS.setdefault(tk, {})
             if len(_z) == 3 and _z[0] == 'users' and _z[2] == 'block' and not isinstance(res, list):
                 (_bk.pop(_z[1], None) if m == 'DELETE' else _bk.__setitem__(_z[1], BLKN.get(_z[1], {'id': _z[1], 'name': 'Пользователь'}))); res = {'ok': True}
@@ -159,6 +168,9 @@ class H(SimpleHTTPRequestHandler):
             # вход на тест-стенд одной ссылкой (только тест-стенд): ставит тестовый токен и открывает приложение
             b = "<!doctype html><meta charset=utf-8><script>localStorage.setItem('chogul_tok','x');location.replace('/')</script>".encode()
             self.send_response(200); self.send_header("content-type", "text/html; charset=utf-8"); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+        _t = (self.headers.get('authorization') or '').replace('Bearer ', '').strip(); _g = demo.blob(self.path.split('?')[0], self.path.partition('?')[2], 'u1' if _t == 'x' else guest.TOK.get(_t)) if '/media/' in self.path else None
+        if _g:
+            b, ct, n = _g; self.send_response(200); self.send_header('content-type', ct if n < 2 else 'application/octet-stream'); self.send_header('x-type', ct); self.send_header('x-parts', str(n)); self.send_header('x-content-type-options', 'nosniff'); self.send_header('content-length', str(len(b))); self.end_headers(); self.wfile.write(b); return
         dm = demo.media(self.path.split("?")[0])
         if dm:
             b, ct = dm; r = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("range") or ""); n = len(b)
@@ -178,17 +190,17 @@ class H(SimpleHTTPRequestHandler):
                 self.send_response(200); self.send_header("content-type", "text/html; charset=utf-8"); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b); return
             super().do_GET()
     def do_POST(self):
-        n = min(int(self.headers.get("content-length") or 0), 4000000); raw = self.rfile.read(n)
+        n = min(int(self.headers.get("content-length") or 0), 6000000); raw = self.rfile.read(n)
         try: self._b = json.loads(raw or b"{}")
         except Exception: self._b = {}
         self._api("POST")
     def do_PUT(self):
-        n = min(int(self.headers.get("content-length") or 0), 4000000); raw = self.rfile.read(n)
+        n = min(int(self.headers.get("content-length") or 0), 6000000); raw = self.rfile.read(n)
         try: self._b = json.loads(raw or b"{}")
         except Exception: self._b = {}
         self._api("PUT")
     def do_DELETE(self):
-        n = min(int(self.headers.get("content-length") or 0), 4000000); self.rfile.read(n); self._api("DELETE")
+        n = min(int(self.headers.get("content-length") or 0), 6000000); self.rfile.read(n); self._api("DELETE")
     def end_headers(self):
         self.send_header("cache-control", "no-store"); super().end_headers()
 
